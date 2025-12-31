@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User App - Data Share</title>
+    <style>
+        /* General Styles */
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        
+        /* Main Card */
+        .card { background: white; padding: 30px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); text-align: center; width: 90%; max-width: 380px; position: relative; z-index: 10; }
+        h2 { color: #333; margin-bottom: 10px; }
+        p { color: #666; margin-bottom: 20px; font-size: 14px; }
+        
+        /* Button */
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; background: #2563eb; color: white; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.2s; }
+        .btn:hover { background: #1d4ed8; }
+        .btn:disabled { background: #ccc; cursor: not-allowed; }
+
+        /* Data Display (Hidden initially) */
+        .data-box { display: none; margin-top: 20px; border-top: 1px solid #eee; padding-top: 15px; text-align: left; font-size: 14px; }
+        .data-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+        .label { font-weight: 600; color: #444; }
+        .val { color: #2563eb; }
+
+        /* --- POPUP STYLES --- */
+        .popup-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            display: flex; justify-content: center; align-items: center;
+            z-index: 1000;
+            opacity: 0; pointer-events: none; /* Hidden by default */
+            transition: opacity 0.4s ease;
+        }
+
+        .popup-overlay.show { opacity: 1; pointer-events: all; }
+
+        .popup-box {
+            background: white; padding: 25px; border-radius: 12px;
+            width: 80%; max-width: 300px;
+            transform: scale(0.8); /* Start small */
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+        }
+
+        .popup-overlay.show .popup-box { transform: scale(1); } /* Pop effect */
+
+        .popup-btn {
+            background: #10b981; color: white; border: none; padding: 10px 30px;
+            border-radius: 20px; font-weight: bold; cursor: pointer; margin-top: 15px;
+            box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+        }
+        .popup-btn:hover { background: #059669; transform: scale(1.05); }
+
+    </style>
+</head>
+<body>
+
+    <!-- Step 1: The Permission Card (Initially Hidden) -->
+    <div class="card" id="main-card" style="display:none;">
+        <h2>Allow Access</h2>
+        <p>Admin ko data bhejne ke liye Location aur SIM info ki permission dein.</p>
+        
+        <button class="btn" id="submit-btn" onclick="sendData()">Allow & Submit Data</button>
+
+        <div class="data-box" id="result-box">
+            <div class="data-row"><span class="label">Location:</span> <span class="val" id="loc-val">...</span></div>
+            <div class="data-row"><span class="label">Network:</span> <span class="val" id="net-val">...</span></div>
+            <div class="data-row"><span class="label">Status:</span> <span class="val" style="color:green">Sent to Admin</span></div>
+        </div>
+    </div>
+
+    <!-- Step 2: The OK Popup (Shows on Load) -->
+    <div class="popup-overlay show" id="popup">
+        <div class="popup-box">
+            <h3 style="margin-top:0;">Welcome!</h3>
+            <p style="font-size: 14px; color: #555;">App start karne ke liye OK dabayein.</p>
+            <button class="popup-btn" onclick="closePopup()">OK</button>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <script>
+        // --- 1. FIREBASE CONFIG ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyB7atEHWnOo_EzCuFxBRg4xWF51x4atfRQ",
+            authDomain: "wingo-new-pro.firebaseapp.com",
+            databaseURL: "https://wingo-new-pro-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "wingo-new-pro",
+            storageBucket: "wingo-new-pro.firebasestorage.app",
+            messagingSenderId: "574707809146",
+            appId: "1:574707809146:web:fb0d53fc0a202c4d2934c3",
+            measurementId: "G-WED3TVXE62"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // --- 2. LOGIC ---
+        
+        // Function: Close Popup & Show Permission Card
+        function closePopup(){
+            const popup = document.getElementById('popup');
+            const card = document.getElementById('main-card');
+            
+            // Hide Popup
+            popup.classList.remove('show');
+            
+            // Show Main Card after a slight delay for smoothness
+            setTimeout(() => {
+                card.style.display = 'block';
+                card.style.animation = 'fadeIn 0.5s ease';
+            }, 300);
+        }
+
+        // Function: Get Data & Send to Firebase
+        async function sendData() {
+            const btn = document.getElementById('submit-btn');
+            btn.innerHTML = "Fetching...";
+            btn.disabled = true;
+
+            let locationData = "Denied";
+            let netData = "Unknown";
+
+            // 1. Get Location
+            if (navigator.geolocation) {
+                try {
+                    const pos = await new Promise((resolve, reject) => {
+                        navigator.geolocation.getCurrentPosition(resolve, reject, {timeout: 10000});
+                    });
+                    locationData = `${pos.coords.latitude}, ${pos.coords.longitude}`;
+                } catch (e) {
+                    locationData = "Access Denied";
+                }
+            }
+
+            // 2. Get Network Info
+            const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (connection) {
+                netData = `${connection.effectiveType} / ${connection.type || 'Cellular'}`;
+            }
+
+            // 3. Send to DB
+            const userId = 'User_' + Math.floor(Math.random() * 100000);
+            const payload = {
+                uid: userId,
+                location: locationData,
+                network: netData,
+                time: new Date().toLocaleTimeString()
+            };
+
+            db.ref('users/' + userId).set(payload)
+                .then(() => {
+                    btn.innerHTML = "Submitted!";
+                    btn.style.background = "#10b981"; // Green
+                    
+                    // Show Data to User
+                    document.getElementById('result-box').style.display = 'block';
+                    document.getElementById('loc-val').innerText = locationData;
+                    document.getElementById('net-val').innerText = netData;
+                })
+                .catch(err => {
+                    btn.innerHTML = "Error";
+                    btn.style.background = "#ef4444";
+                    console.log(err);
+                });
+        }
+    </script>
+</body>
+</html>
